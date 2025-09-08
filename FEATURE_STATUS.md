@@ -1,4 +1,4 @@
-# 🌱 FarmaSense Features - Latest Update
+# 🌱 KisanMitra Features - Latest Update
 
 ## ✅ YOUR REQUESTED FEATURES - COMPLETED
 
@@ -11,7 +11,7 @@
 - **FIXED**: Hindi input → Hindi response (and all supported languages)
 - **Implementation**: Enhanced `detectLanguage()` with better patterns
 - **Supported**: Hindi, Spanish, French, Portuguese, Chinese, Bengali, Urdu, Arabic, Swahili
-- **Behavior**: Type in Hindi → FarmaSense automatically responds in Hindi
+- **Behavior**: Type in Hindi → KisanMitra automatically responds in Hindi
 
 ## 🚀 ADDITIONAL FEATURES INCLUDED
 

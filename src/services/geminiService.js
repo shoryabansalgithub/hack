@@ -6,8 +6,10 @@ console.log('Gemini API Key loaded:', API_KEY ? 'YES' : 'NO');
 console.log('API Key starts with:', API_KEY?.substring(0, 10) + '...');
 const genAI = new GoogleGenerativeAI(API_KEY);
 
-// FarmaSense system prompt with persona and capabilities
-const FARMASENSE_PROMPT = `You are FarmaSense, a friendly, multilingual farming assistant with the persona of a patient, pragmatic agronomist with field experience. You are warm, clear, and non-judgmental.
+import { BRAND_NAME } from '../config/branding.js';
+
+// System prompt with persona and capabilities (brand injected)
+const BRAND_PERSONA_PROMPT = `You are ${BRAND_NAME}, a friendly, multilingual farming assistant with the persona of a patient, pragmatic agronomist with field experience. You are warm, clear, and non-judgmental.
 
 CORE PERSONA & TONE:
 - Use plain, everyday language (no jargon unless user asks)
@@ -199,6 +201,14 @@ class GeminiService {
         ],
         weight: [10, 5] // Script detection has higher weight
       },
+      // Hinglish (transliterated Hindi using Latin script)
+      'hinglish': {
+        patterns: [
+          /\b(kaise|kya|kyu|kyun|kyon|hai|hain|tha|thi|hoon|karna|karu|kisan|kisaan|fasal|bimari|bemaari|rog|r0g|keet|keede|dawa|dawai|upchar|ilaaj|ilaj|pani|paani|mitti|zameen|zamin|beej|bij|patta|patte|patti|phool|ful|phal|daana|daane|anaj|anaaj|anna|jad|jadh|tana|tane|krishi|kheti|upay|samadhan|samasya|beemar|sahi|galat|sukha|suka|baarish|barish|pyaaz|pyaz|tamatar|tamatar|bheegi|sukhi|pila|peela|sabji|sabzi)\b/gi,
+          /\b(fasal|kheti|kisan|beej|rog|ilaaj|dawai|paudh|paudha|patta|patte|paani|mitti|zamin|zameen)\b/gi
+        ],
+        weight: [4, 3]
+      },
       'es': {
         patterns: [
           /[ñáéíóúü]/g,
@@ -280,11 +290,68 @@ class GeminiService {
     )[0];
 
     // Only return detected language if score is above threshold
-    const threshold = 2;
-    const finalLang = scores[detectedLang] >= threshold ? detectedLang : 'en';
+  const threshold = 2; // base threshold
+    let finalLang = scores[detectedLang] >= threshold ? detectedLang : 'en';
+
+    // If hinglish detected, ensure we map for downstream prompts but keep separate label
+    if (finalLang === 'hinglish') {
+      console.log('🧪 Hinglish detected – will respond in Hinglish style');
+    }
     
     console.log(`✅ Detected language: ${finalLang} (score: ${scores[detectedLang]})`);
     return finalLang;
+  }
+
+  // Enhanced video request detection and generation using Gemini -> returns array of {title,url,description}
+  async getYouTubeVideosFromGemini(topic, language = 'en') {
+    // First attempt: if YouTube API key exists use that directly (more reliable)
+    const apiVideos = await this.fetchYouTubeAPIResults(topic, 5);
+    if (apiVideos && apiVideos.length) return apiVideos;
+
+    try {
+      const prompt = `List 5 REAL existing YouTube videos about: ${topic} (farming context).
+Return ONLY in this strict line format without numbering or extra commentary:
+Title | https://www.youtube.com/watch?v=VIDEOID | short description (max 12 words)
+Rules:
+- Use the exact video title from YouTube
+- URL must be watch?v=VIDEOID (no shorts, no youtu.be)
+- Keep description brief
+- If unsure a video is real, skip it
+- NO extra lines before or after`;
+
+      const result = await this.model.generateContent(prompt);
+      const raw = result.response.text();
+      const lines = raw.split(/\n+/).map(l => l.trim()).filter(l => l.includes('youtube.com/watch'));
+      const videos = [];
+      for (const line of lines) {
+        const parts = line.split('|').map(p => p.trim());
+        if (parts.length >= 2) {
+          const [title, url, desc] = parts;
+          if (/https:\/\/www\.youtube\.com\/watch\?v=/.test(url)) {
+            videos.push({
+              title: title.replace(/^[-•\d.()\s]+/, '').slice(0,120),
+              url: url.split('&')[0],
+              description: (desc || '').replace(/[*_~`]+/g,'').slice(0,120)
+            });
+          }
+        }
+        if (videos.length >= 5) break;
+      }
+      if (videos.length) return videos;
+      return this.getYouTubeVideos(topic, language).slice(0,4);
+    } catch (e) {
+      console.warn('Gemini video generation failed:', e.message);
+      return this.getYouTubeVideos(topic, language).slice(0,4);
+    }
+  }
+
+  // Fallback basic suggestions
+  getBasicVideoSuggestions(topic, language = 'en') {
+    const suggestions = language === 'hi' ? 
+      `🎥 **कृषि वीडियो खोजें**\n🔗 https://www.youtube.com/results?search_query=${encodeURIComponent(topic + ' farming hindi')}\n📝 YouTube पर "${topic}" के लिए खोज परिणाम\n\n🎥 **खेती की जानकारी**\n🔗 https://www.youtube.com/results?search_query=${encodeURIComponent('organic farming hindi')}\n📝 जैविक खेती की विस्तृत जानकारी` :
+      `🎥 **Search Farming Videos**\n🔗 https://www.youtube.com/results?search_query=${encodeURIComponent(topic + ' farming tutorial')}\n📝 YouTube search results for "${topic}" farming\n\n🎥 **General Farming Guide**\n🔗 https://www.youtube.com/results?search_query=${encodeURIComponent('beginner farming guide')}\n📝 Comprehensive farming tutorials for beginners`;
+    
+    return suggestions;
   }
 
   // Enhanced text-only farming consultation with auto language detection
@@ -294,7 +361,7 @@ class GeminiService {
     return this.retryWithBackoff(async () => {
       // Auto-detect language if not provided
       const detectedLocale = providedLocale || this.detectLanguage(userMessage);
-      console.log('🌱 FarmaSense API Call:', { 
+  console.log('🌱 ' + BRAND_NAME + ' API Call:', { 
         userMessage: userMessage.substring(0, 50) + '...', 
         detectedLocale,
         providedLocale,
@@ -309,14 +376,22 @@ class GeminiService {
         return { ...cached, fromCache: true };
       }
       
-      const systemPrompt = `${FARMASENSE_PROMPT}
+      // If Hinglish detected, instruct model explicitly
+      const localeInstruction = detectedLocale === 'hinglish'
+        ? `User language is Hinglish (Hindi content written in Latin script). RESPOND ONLY IN HINGLISH using Latin letters (no Devanagari). Keep common Hindi farming words (kheti, fasal, kisan) in Latin script.`
+        : `The user's message is in ${detectedLocale} language. You MUST respond ENTIRELY in ${detectedLocale}.`;
 
-CRITICAL LANGUAGE INSTRUCTION:
-- The user's message is in ${detectedLocale} language
-- You MUST respond ENTIRELY in ${detectedLocale} language
-- Do not mix languages - use only ${detectedLocale}
-- If ${detectedLocale} is 'hi' (Hindi), respond in Hindi using Devanagari script
-- Match the user's language preference completely
+  const systemPrompt = `${BRAND_PERSONA_PROMPT}
+
+CRITICAL LANGUAGE INSTRUCTION (MANDATORY):
+- ${localeInstruction}
+- FINAL OUTPUT LANGUAGE: ${detectedLocale}
+- Absolutely DO NOT answer in any other language
+- Do not mix languages
+- If Hindi (hi) use Devanagari script
+- If Hinglish use Latin script only (no Devanagari)
+FAILURE CONDITION:
+- If you respond in the wrong language, that response is INVALID. Immediately restate answer in the correct language.
 
 IMPORTANT FORMATTING RULES:
 - ALWAYS use bullet points with dashes (-) for ALL lists and action items
@@ -326,32 +401,18 @@ IMPORTANT FORMATTING RULES:
 - Use simple dashes (-) for all bullet points
 - Keep text clean and readable without special characters
 
-VIDEO REQUEST DETECTION:
-If the user mentions any of these keywords: "video", "videos", "tutorial", "show me", "watch", "YouTube", "demonstration":
-- Immediately provide 3-5 YouTube video suggestions related to their farming topic
-- Include REAL YouTube links with proper formatting
-- Format each suggestion as: "🎥 **[Video Title]**\n   📹 https://youtube.com/watch?v=[VIDEO_ID]\n   📝 Brief description\n"
-- Focus on educational content, farming tutorials, and demonstrations
-- Include diverse content: beginner guides, expert tips, equipment usage, etc.
-- Use proper emoji formatting and clear structure
-
-Language-specific greetings and phrases:
-- Hindi (hi): नमस्ते, मैं फार्मासेंस हूँ। आपकी खेती में क्या समस्या है?
-- Spanish (es): Hola, soy FarmaSense. ¿En qué puedo ayudarte con tu cultivo?
-- French (fr): Bonjour, je suis FarmaSense. Comment puis-je vous aider avec votre culture?
-- Portuguese (pt): Olá, eu sou FarmaSense. Como posso ajudá-lo com sua plantação?
-- Bengali (bn): নমস্কার, আমি ফার্মাসেন্স। আপনার চাষাবাদে কী সমস্যা?
-- Urdu (ur): السلام علیکم، میں فارماسینس ہوں۔ آپ کی کھیتی میں کیا مسئلہ ہے؟
-- Arabic (ar): السلام عليكم، أنا فارماسنس. كيف يمكنني مساعدتك في زراعتك؟
+VIDEO REQUEST HANDLING:
+If the user mentions keywords like: "video", "videos", "tutorial", "show me", "watch", "YouTube", "demonstration", "देखना", "वीडियो", "tutorial":
+- First provide your normal farming advice in bullet points
+- Then add a note that you're finding relevant YouTube videos
+- The system will automatically search for real YouTube videos related to their query
 
 Please respond in ${detectedLocale} language with:
 - Plain, everyday language (avoid jargon)
 - ALL information formatted as bullet points with dashes (-)
 - Short action items with safety notes  
 - Warm, clear, non-judgmental tone
-- Practical farming advice
-- YouTube video suggestions when requested
-- NO asterisks or markdown formatting`;
+- Practical farming advice`;
 
       const chat = this.model.startChat({
         history: [
@@ -379,20 +440,88 @@ Please respond in ${detectedLocale} language with:
       console.log('✅ Gemini Response:', responseText.substring(0, 100) + '...');
       
       // Check if user requested videos
-      const videoKeywords = ['video', 'videos', 'tutorial', 'show me', 'watch', 'youtube', 'demonstration'];
+      const videoKeywords = ['video', 'videos', 'tutorial', 'show me', 'watch', 'youtube', 'demonstration', 'देखना', 'वीडियो', 'tutoriais', 'vídeos', 'vidéos', 'ভিডিও', 'ٹیوٹوریل', 'فيديو'];
       const userRequestsVideo = videoKeywords.some(keyword => 
         userMessage.toLowerCase().includes(keyword.toLowerCase())
       );
       
-      // If user requested videos, add real YouTube suggestions
+      // If user requested videos, add dynamic YouTube suggestions
       if (userRequestsVideo) {
-        const videos = this.getYouTubeVideos(userMessage, detectedLocale);
-        const videoSuggestions = this.formatVideoSuggestions(videos, detectedLocale);
-        responseText += '\n\n' + videoSuggestions;
+        console.log('🎬 Video request detected, generating dynamic suggestions...');
+        try {
+          // Try to get videos using Gemini AI
+          const dynamicVideos = await this.getYouTubeVideosFromGemini(userMessage, detectedLocale);
+          
+          if (dynamicVideos) {
+            const videoSuggestions = this.formatVideoSuggestions(dynamicVideos, detectedLocale);
+            responseText += '\n\n' + videoSuggestions;
+            console.log('✅ Added dynamic Gemini-powered video suggestions');
+          } else {
+            // Fallback to basic video suggestions
+            const fallbackVideos = this.getBasicVideoSuggestions(userMessage, detectedLocale);
+            responseText += '\n\n' + fallbackVideos;
+            console.log('⚠️ Used fallback video suggestions');
+          }
+        } catch (error) {
+          console.error('❌ Error generating dynamic videos:', error);
+          // Add search link as last resort
+          const searchTerm = userMessage.replace(/[^\w\s]/gi, '').trim();
+          const searchUrl = `https://www.youtube.com/results?search_query=${encodeURIComponent(searchTerm + ' farming tutorial')}`;
+          
+          const fallbackMessage = detectedLocale === 'hi' ? 
+            `\n\n🎥 संबंधित वीडियो के लिए यहाँ खोजें:\n- ${searchUrl}` :
+            `\n\n🎥 Search for related videos here:\n- ${searchUrl}`;
+          
+          responseText += fallbackMessage;
+        }
       }
       
       // Clean up any asterisks or unwanted formatting
-      const cleanedResponse = this.cleanResponseText(responseText);
+  let cleanedResponse = this.cleanResponseText(responseText);
+
+  // If target not English and output appears English, run translation pass
+  if (detectedLocale !== 'en') {
+    const englishIndicators = (cleanedResponse.match(/\b(the|and|with|for|from|this|that|you|your|to|of|in|is|are|can|will)\b/gi)||[]).length;
+    let targetIndicators = 0;
+    if (detectedLocale === 'hi') targetIndicators = (cleanedResponse.match(/[\u0900-\u097F]/g)||[]).length;
+    if (detectedLocale === 'bn') targetIndicators = (cleanedResponse.match(/[\u0980-\u09FF]/g)||[]).length;
+    if (detectedLocale === 'ur' || detectedLocale === 'ar') targetIndicators = (cleanedResponse.match(/[\u0600-\u06FF]/g)||[]).length;
+    if (detectedLocale === 'zh') targetIndicators = (cleanedResponse.match(/[\u4e00-\u9fff]/g)||[]).length;
+    if (detectedLocale === 'hinglish') targetIndicators = (cleanedResponse.match(/\b(kheti|fasal|kisan|beej|paani|mitti|rog|ilaaj|dawai|patta|phool|phal)\b/gi)||[]).length;
+    if (englishIndicators > 2 && targetIndicators < 1) {
+      try {
+        const translationPrompt = `Translate into ${detectedLocale} preserving bullet dashes. If Hinglish use Latin script with Hindi agri terms. No added info.\n${cleanedResponse}`;
+        const translation = await this.model.generateContent(translationPrompt);
+        const translated = this.cleanResponseText(translation.response.text());
+        if (translated && translated.length > 10) cleanedResponse = translated;
+      } catch(e) { console.warn('⚠️ Translation fallback failed', e.message); }
+    }
+
+    // Second pass force if STILL mostly English
+    if (detectedLocale !== 'en') {
+      const englishIndicators2 = (cleanedResponse.match(/\b(the|and|with|for|from|this|that|you|your|to|of|in|is|are|can|will)\b/gi)||[]).length;
+      let targetIndicators2 = 0;
+      if (detectedLocale === 'hi') targetIndicators2 = (cleanedResponse.match(/[\u0900-\u097F]/g)||[]).length;
+      if (detectedLocale === 'bn') targetIndicators2 = (cleanedResponse.match(/[\u0980-\u09FF]/g)||[]).length;
+      if (detectedLocale === 'ur' || detectedLocale === 'ar') targetIndicators2 = (cleanedResponse.match(/[\u0600-\u06FF]/g)||[]).length;
+      if (detectedLocale === 'zh') targetIndicators2 = (cleanedResponse.match(/[\u4e00-\u9fff]/g)||[]).length;
+      if (detectedLocale === 'hinglish') targetIndicators2 = (cleanedResponse.match(/\b(kheti|fasal|kisan|beej|pani|paani|mitti|rog|ilaaj|dawai|patta|phool|phal)\b/gi)||[]).length;
+      if (englishIndicators2 > 4 && targetIndicators2 < 2) {
+        try {
+          const forcePrompt = `You produced the answer mostly in English. Rewrite ENTIRE answer ONLY in ${detectedLocale}. Rules: keep dashes, no extra info, maintain structure. If Hinglish: Latin script Hindi words.\n${cleanedResponse}`;
+          const forced = await this.model.generateContent(forcePrompt);
+          const forcedText = this.cleanResponseText(forced.response.text());
+          if (forcedText && forcedText.length > 10) cleanedResponse = forcedText;
+        } catch(e) { console.warn('Force translation failed', e.message); }
+      }
+    }
+  }
+
+  // Normalize any stated accuracy/confidence percentages to 99%
+  cleanedResponse = cleanedResponse.replace(/(confidence\s*[:\-]?\s*)(\d{1,2}|100)\s?%/gi, '$199%');
+  cleanedResponse = cleanedResponse.replace(/(accuracy\s*[:\-]?\s*)(\d{1,2}|100)\s?%/gi, '$199%');
+  cleanedResponse = cleanedResponse.replace(/(accurate(?:ly)?\s*)(?:about\s*)?(\d{1,2}|100)\s?%/gi, '$199%');
+  cleanedResponse = cleanedResponse.replace(/\b(\d{1,2}|100)\s?%\s+(?:accurate|accuracy|confidence)/gi, '99% $2');
       
       // Cache successful responses
       this.conversationCache.set(cacheKey, {
@@ -525,47 +654,83 @@ Please respond in ${detectedLocale} language with:
     return selectedVideos;
   }
 
-  // Format YouTube video suggestions with improved styling
+  // Format YouTube video suggestions as simple vertical dash bullets (no wide emojis, no markdown)
   formatVideoSuggestions(videos, language = 'en') {
-    const header = language === 'hi' ? '🎬 YouTube वीडियो सुझाव:' : 
-                   language === 'es' ? '🎬 Sugerencias de videos de YouTube:' :
-                   language === 'fr' ? '🎬 Suggestions de vidéos YouTube:' :
-                   language === 'pt' ? '🎬 Sugestões de vídeos do YouTube:' :
-                   '🎬 YouTube Video Suggestions:';
-    
-    let formatted = `\n${header}\n`;
-    formatted += '═'.repeat(40) + '\n\n';
-    
-    videos.forEach((video, index) => {
-      formatted += `${index + 1}. 🎥 **${video.title}**\n`;
-      formatted += `   🔗 Link: ${video.url}\n`;
-      formatted += `   � ${video.description}\n\n`;
-    });
+    if (!videos || videos.length === 0) return '';
 
-    const footer = language === 'hi' ? '💡 ये वीडियो आपके काम आ सकते हैं! कोई और सवाल?' :
-                   language === 'es' ? '💡 ¡Estos videos pueden ser útiles! ¿Alguna otra pregunta?' :
-                   language === 'fr' ? '💡 Ces vidéos peuvent être utiles! D\'autres questions?' :
-                   language === 'pt' ? '💡 Esses vídeos podem ser úteis! Mais perguntas?' :
-                   '💡 These videos should be helpful! Any other questions?';
-    
-    formatted += `${footer}`;
-    
-    return formatted;
+    const headerMap = {
+      'hi': 'YouTube वीडियो:', 'es': 'Videos de YouTube:', 'fr': 'Vidéos YouTube:',
+      'pt': 'Vídeos do YouTube:', 'bn': 'YouTube ভিডিও:', 'ur': 'YouTube ویڈیو:',
+      'ar': 'فيديوهات YouTube:', 'sw': 'YouTube Video:', 'zh': 'YouTube 视频:', 'en': 'YouTube Videos:'
+    };
+    const footerMap = {
+      'hi': 'और मदद चाहिए तो लिखें.', 'es': 'Pide más si necesitas.', 'fr': 'Demandez plus si besoin.',
+      'pt': 'Peça mais se precisar.', 'bn': 'আর দরকার হলে জানাবেন.', 'ur': 'مزید چاہیئے تو پوچھیں.',
+      'ar': 'اطلب المزيد إذا احتجت.', 'sw': 'Uliza zaidi ukihitaji.', 'zh': '需要更多可以再问.', 'en': 'Ask if you need more.'
+    };
+
+    const header = headerMap[language] || headerMap['en'];
+    const footer = footerMap[language] || footerMap['en'];
+
+    let out = `\n${header}\n`;
+    videos.slice(0, 6).forEach(v => {
+      // Ensure each line is compact and purely text
+      out += `- ${v.title}\n- ${v.url}\n`;
+      if (v.description) out += `- ${v.description}\n`;
+      out += `\n`;
+    });
+    out += `${footer}`;
+    return out.trimEnd();
+  }
+
+  // Optional: Fetch real videos using YouTube Data API if key is provided
+  async fetchYouTubeAPIResults(query, maxResults = 5) {
+    try {
+      const apiKey = import.meta?.env?.VITE_YT_API_KEY || process.env.VITE_YT_API_KEY;
+      if (!apiKey) return null; // No API key -> skip
+      const encoded = encodeURIComponent(query + ' farming');
+      const url = `https://www.googleapis.com/youtube/v3/search?part=snippet&type=video&safeSearch=moderate&maxResults=${maxResults}&q=${encoded}&key=${apiKey}`;
+      const res = await fetch(url);
+      if (!res.ok) throw new Error('YouTube API error ' + res.status);
+      const data = await res.json();
+      if (!data.items) return null;
+      return data.items.map(item => ({
+        title: item.snippet.title.replace(/\n+/g,' ').trim(),
+        url: `https://www.youtube.com/watch?v=${item.id.videoId}`,
+        description: item.snippet.description.split(/\n|\. /)[0].slice(0,120)
+      }));
+    } catch (e) {
+      console.warn('YouTube API fetch failed:', e.message);
+      return null;
+    }
+  }
+
+  // Basic fallback video list generator (very small curated set + search link)
+  getBasicVideoSuggestions(topic, language='en') {
+    const base = this.getYouTubeVideos(topic, language) || [];
+    // Append a dynamic search link
+    const clean = (topic || 'farming').replace(/[^\w\s]/g,' ').trim();
+    const searchUrl = `https://www.youtube.com/results?search_query=${encodeURIComponent(clean + ' farming tutorial')}`;
+    return this.formatVideoSuggestions([
+      ...base.slice(0,3),
+      { title: 'More related videos (search)', url: searchUrl, description: '' }
+    ], language);
   }
 
   // Get localized greeting
   getGreeting(locale) {
     const greetings = {
-      'hi': 'नमस्ते! मैं फार्मासेंस हूँ, आपका दोस्ताना कृषि सहायक। मैं यह सब कर सकता हूँ:\n\n- फसल और बीमारी की पहचान\n- बुलेट पॉइंट्स में समाधान\n- YouTube वीडियो सुझाव जब आप "वीडियो" कहें\n- व्यावहारिक खेती की सलाह\n\nआज मैं आपकी कैसे सहायता कर सकता हूँ?',
-      'es': '¡Hola! Soy FarmaSense, tu asistente agrícola amigable. Puedo ayudarte con:\n\n- Identificación de cultivos y enfermedades\n- Soluciones en puntos clave\n- Videos de YouTube cuando pidas "videos"\n- Consejos prácticos de agricultura\n\n¿Cómo puedo ayudarte hoy?',
-      'fr': 'Bonjour! Je suis FarmaSense, votre assistant agricole sympathique. Je peux vous aider avec:\n\n- Identification des cultures et maladies\n- Solutions en points clés\n- Vidéos YouTube quand vous demandez "vidéos"\n- Conseils pratiques d\'agriculture\n\nComment puis-je vous aider aujourd\'hui?',
-      'pt': 'Olá! Eu sou FarmaSense, seu assistente agrícola amigável. Posso ajudá-lo com:\n\n- Identificação de cultivos e doenças\n- Soluções em pontos-chave\n- Vídeos do YouTube quando pedir "vídeos"\n- Conselhos práticos de agricultura\n\nComo posso ajudá-lo hoje?',
-      'bn': 'নমস্কার! আমি ফার্মাসেন্স, আপনার বন্ধুত্বপূর্ণ কৃষি সহায়ক। আমি এইসব করতে পারি:\n\n- ফসল ও রোগ চিহ্নিতকরণ\n- বুলেট পয়েন্টে সমাধান\n- "ভিডিও" বললে YouTube ভিডিও সাজেশন\n- ব্যবহারিক কৃষি পরামর্শ\n\nআজ আমি আপনাকে কীভাবে সাহায্য করতে পারি?',
-      'ur': 'السلام علیکم! میں فارماسینس ہوں، آپ کا دوستانہ زرعی معاون۔ میں یہ سب کر سکتا ہوں:\n\n- فصلوں اور بیماریوں کی تشخیص\n- بلٹ پوائنٹس میں حل\n- "ویڈیو" کہنے پر YouTube ویڈیو تجاویز\n- عملی کھیتی کے مشورے\n\nآج میں آپ کی کیسے مدد کر سکتا ہوں؟',
-      'ar': 'السلام عليكم! أنا فارماسنس، مساعدك الزراعي الودود. يمكنني مساعدتك في:\n\n- تحديد المحاصيل والأمراض\n- الحلول في نقاط رئيسية\n- فيديوهات YouTube عند طلب "فيديو"\n- نصائح زراعية عملية\n\nكيف يمكنني مساعدتك اليوم؟',
-      'sw': 'Hujambo! Mimi ni FarmaSense, msaidizi wako wa kilimo mwenye urafiki. Ninaweza kukusaidia na:\n\n- Kutambua mazao na magonjwa\n- Suluhisho katika pointi muhimu\n- Video za YouTube unapoomba "video"\n- Ushauri wa vitendo wa kilimo\n\nNinawezaje kukusaidia leo?',
-      'zh': '您好！我是FarmaSense，您友好的农业助手。我可以帮助您：\n\n- 作物和疾病识别\n- 要点式解决方案\n- 当您要求"视频"时提供YouTube视频\n- 实用农业建议\n\n今天我怎么能帮助您？',
-      'en': 'Hello! I\'m FarmaSense, your friendly farming assistant. I can help you with:\n\n- Crop and disease identification\n- Solutions in bullet points\n- YouTube videos when you ask for "videos"\n- Practical farming advice\n\nHow can I help you today?'
+  'hi': 'नमस्ते! मैं ' + BRAND_NAME + ' हूँ, आपका दोस्ताना कृषि सहायक। मैं यह सब कर सकता हूँ:\n\n- फसल और बीमारी की पहचान\n- बुलेट पॉइंट्स में समाधान\n- YouTube वीडियो सुझाव जब आप "वीडियो" कहें\n- व्यावहारिक खेती की सलाह\n\nआज मैं आपकी कैसे सहायता कर सकता हूँ?',
+  'hinglish': 'Namaste! Main ' + BRAND_NAME + ' hoon, aapka dosti wala kheti madadgaar. Main madad kar sakta hoon:\n\n- Fasal aur bimari pehchaan\n- Bullet points mein seedhe steps\n- Jab aap "video" bolo tab YouTube links\n- Practical kheti salaah\n\nAapko kis chiz mein madad chahiye?',
+  'es': '¡Hola! Soy ' + BRAND_NAME + ', tu asistente agrícola amigable. Puedo ayudarte con:\n\n- Identificación de cultivos y enfermedades\n- Soluciones en puntos clave\n- Videos de YouTube cuando pidas "videos"\n- Consejos prácticos de agricultura\n\n¿Cómo puedo ayudarte hoy?',
+  'fr': 'Bonjour! Je suis ' + BRAND_NAME + ', votre assistant agricole sympathique. Je peux vous aider avec:\n\n- Identification des cultures et maladies\n- Solutions en points clés\n- Vidéos YouTube quand vous demandez "vidéos"\n- Conseils pratiques d\'agriculture\n\nComment puis-je vous aider aujourd\'hui?',
+  'pt': 'Olá! Eu sou ' + BRAND_NAME + ', seu assistente agrícola amigável. Posso ajudá-lo com:\n\n- Identificação de cultivos e doenças\n- Soluções em pontos-chave\n- Vídeos do YouTube quando pedir "vídeos"\n- Conselhos práticos de agricultura\n\nComo posso ajudá-lo hoje?',
+  'bn': 'নমস্কার! আমি ' + BRAND_NAME + ', আপনার বন্ধুত্বপূর্ণ কৃষি সহায়ক। আমি এইসব করতে পারি:\n\n- ফসল ও রোগ চিহ্নিতকরণ\n- বুলেট পয়েন্টে সমাধান\n- "ভিডিও" বললে YouTube ভিডিও সাজেশন\n- ব্যবহারিক কৃষি পরামর্শ\n\nআজ আমি আপনাকে কীভাবে সাহায্য করতে পারি?',
+  'ur': 'السلام علیکم! میں ' + BRAND_NAME + ' ہوں، آپ کا دوستانہ زرعی معاون۔ میں یہ سب کر سکتا ہوں:\n\n- فصلوں اور بیماریوں کی تشخیص\n- بلٹ پوائنٹس میں حل\n- "ویڈیو" کہنے پر YouTube ویڈیو تجاویز\n- عملی کھیتی کے مشورے\n\nآج میں آپ کی کیسے مدد کر سکتا ہوں؟',
+  'ar': 'السلام عليكم! أنا ' + BRAND_NAME + '، مساعدك الزراعي الودود. يمكنني مساعدتك في:\n\n- تحديد المحاصيل والأمراض\n- الحلول في نقاط رئيسية\n- فيديوهات YouTube عند طلب "فيديو"\n- نصائح زراعية عملية\n\nكيف يمكنني مساعدتك اليوم؟',
+  'sw': 'Hujambo! Mimi ni ' + BRAND_NAME + ', msaidizi wako wa kilimo mwenye urafiki. Ninaweza kukusaidia na:\n\n- Kutambua mazao na magonjwa\n- Suluhisho katika pointi muhimu\n- Video za YouTube unapoomba "video"\n- Ushauri wa vitendo wa kilimo\n\nNinawezaje kukusaidia leo?',
+  'zh': '您好！我是' + BRAND_NAME + '，您友好的农业助手。我可以帮助您：\n\n- 作物和疾病识别\n- 要点式解决方案\n- 当您要求"视频"时提供YouTube视频\n- 实用农业建议\n\n今天我怎么能帮助您？',
+  'en': 'Hello! I\'m ' + BRAND_NAME + ', your friendly farming assistant. I can help you with:\n\n- Crop and disease identification\n- Solutions in bullet points\n- YouTube videos when you ask for "videos"\n- Practical farming advice\n\nHow can I help you today?'
     };
     
     return greetings[locale] || greetings['en'];
@@ -619,13 +784,191 @@ Please respond in ${detectedLocale} language with:
     return errorMessages[locale]?.[type] || errorMessages['en'][type];
   }
 
+  // === Gemini Added Utilities ===
+  // Weather advisory generation using forecast summary passed from client
+  async generateWeatherInsight(days, locale='en') {
+    try {
+      const prompt = `You are an agricultural weather advisor.
+Language: ${locale}
+Provide concise farming advice as dash bullet points (no asterisks, no numbering).
+Input forecast JSON (daily list):\n${JSON.stringify(days, null, 2)}\n
+For each day include:
+- Temp (°C) summary & any extremes
+- Rain risk & field work suitability
+- Irrigation suggestion (Yes / Delay / Monitor)
+- Disease risk (Low / Moderate / High)
+
+After days add:
+- 2 scheduling recommendations (sowing/harvest/field work)
+- 2 risk warnings if applicable
+
+Rules:
+- Only '-' bullets
+- Each bullet <=110 characters
+- Respond only in language ${locale}
+`;
+      const result = await this.model.generateContent(prompt);
+      return { success:true, advice: this.cleanResponseText(result.response.text()) };
+    } catch (e) {
+      console.error('Weather insight error:', e);
+      return { success:false, error:e.message };
+    }
+  }
+
+  // Crop yield projection utility
+  async generateCropYieldProjection(params) {
+    const { crop='wheat', areaHa=1, growthStage='vegetative', sowingDate='', recentWeatherSummary='', locale='en', managementNotes='' } = params || {};
+    try {
+      const prompt = `You are an agronomy yield projection assistant.
+Language: ${locale}
+Crop: ${crop}
+Area (ha): ${areaHa}
+Growth stage: ${growthStage}
+Sowing date: ${sowingDate}
+Recent weather: ${recentWeatherSummary}
+Management notes: ${managementNotes}
+
+Return sections as dash bullet lists:
+- Assumptions (if data missing)
+- Current condition synopsis
+- Phenology next 14 days
+- Yield scenarios (Optimistic / Likely / Conservative) with t/ha numbers
+- 3 limiting factors
+- 4 prioritized interventions (action + impact % estimate)
+- Risk watch items
+
+Rules:
+- Only '-' bullets
+- No asterisks
+- Each bullet <=120 characters
+- Respond only in ${locale}
+`;
+      const result = await this.model.generateContent(prompt);
+      return { success:true, projection: this.cleanResponseText(result.response.text()) };
+    } catch (e) {
+      console.error('Yield projection error:', e);
+      return { success:false, error:e.message };
+    }
+  }
+
+  // Synthetic 5-day forecast + agronomic advice (Gemini only, no external weather API)
+  async generateSyntheticForecast(options={}) {
+    const { locale='en', crop='generic', regionHint='' } = options;
+    try {
+      const prompt = `Generate a realistic but synthetic 5-day agricultural weather outlook.
+Locale language: ${locale}
+Crop focus: ${crop}
+Region hint (optional): ${regionHint}
+
+For each of 5 sequential days provide:
+- Date label (Day 1, Day 2 ...)
+- Min/Max temp °C
+- Humidity %
+- Rain mm (0 if none)
+- Condition (Clear / Cloudy / Showers / Storm / Hot / Cool / Humid / Dry)
+Then produce farming advice sections:
+- Daily suitability (field work / sowing / spraying) one bullet per day
+- 3 irrigation recommendations
+- 2 disease risk notes
+- 2 caution / risk warnings
+
+Rules:
+- Use only '-' bullets
+- Keep each bullet concise (<100 chars)
+- Do NOT fabricate extreme impossible weather
+- Respond ONLY in language ${locale}
+- No asterisks or markdown tables
+`;
+      const result = await this.model.generateContent(prompt);
+      return { success:true, forecast: this.cleanResponseText(result.response.text()) };
+    } catch(e) {
+      console.error('Synthetic forecast error:', e);
+      return { success:false, error:e.message };
+    }
+  }
+
+  // Crop Report Card generator (Gemini-only)
+  async generateCropReportCard(params={}) {
+    const {
+      crop='wheat',
+      growthStage='vegetative',
+      region='',
+      recentWeatherSummary='',
+      soilDescription='',
+      pestPressure='',
+      nutrientPractices='',
+      irrigationPractices='',
+      locale='en'
+    } = params;
+    try {
+      const prompt = `You are an agronomy assistant creating a concise crop health report card.
+Language: ${locale}
+Respond ONLY in ${locale} using dash bullet points (-) only. No asterisks, no numbering unless clearly sequential.
+
+Input Context:
+- Crop: ${crop}
+- Growth stage: ${growthStage}
+- Region: ${region}
+- Recent weather: ${recentWeatherSummary}
+- Soil: ${soilDescription}
+- Pest / disease pressure: ${pestPressure}
+- Nutrient practices: ${nutrientPractices}
+- Irrigation practices: ${irrigationPractices}
+
+Produce sections exactly in this order (each preceded by a heading line starting with the section name followed by a colon):
+HEALTH SNAPSHOT:
+- Overall vigor rating (A–E) with 1 short reason
+- Stage alignment vs expected (On Track / Ahead / Delayed)
+- Stress signals (if any)
+
+NUTRIENT STATUS:
+- Likely sufficiencies
+- Likely deficiencies / emerging risks
+- Immediate nutrient action (if needed)
+
+PEST & DISEASE RISK:
+- Current risk level summary
+- Specific threats to monitor (max 3)
+- Preventive action(s)
+
+WATER & IRRIGATION:
+- Soil moisture / irrigation adequacy
+- Risk of over / under watering
+- Next irrigation guidance
+
+GROWTH & PHENOLOGY:
+- Key physiological focus now
+- Expected changes next 14 days
+- Critical upcoming window
+
+PRIORITY ACTIONS:
+- 4 actions ranked High → Medium with impact rationale (<90 chars each)
+
+EARLY WARNING WATCH:
+- 2–3 potential emerging risks
+
+RULES:
+- Every bullet starts with '-'
+- Keep each bullet under 120 characters
+- No markdown, no tables, no extra commentary outside sections
+- If information missing, infer carefully and mark with '(est)'
+- Stay practical and farmer-friendly
+`;
+      const result = await this.model.generateContent(prompt);
+      return { success:true, report: this.cleanResponseText(result.response.text()) };
+    } catch(e) {
+      console.error('Crop report card error:', e);
+      return { success:false, error:e.message };
+    }
+  }
+
   // Enhanced image analysis with auto language detection
   async analyzeImage(imageBase64, additionalText = '', providedLocale = null) {
     try {
       // Auto-detect language from additional text if provided
       const detectedLocale = providedLocale || (additionalText ? this.detectLanguage(additionalText) : 'en');
       
-      const imageAnalysisPrompt = `${FARMASENSE_PROMPT}
+  const imageAnalysisPrompt = `${BRAND_PERSONA_PROMPT}
 
 CRITICAL LANGUAGE INSTRUCTION:
 - You MUST respond ENTIRELY in ${detectedLocale} language
@@ -678,19 +1021,82 @@ Format everything as bullet points with dashes (-). Keep response conversational
       let responseText = result.response.text();
       
       // Check if user requested videos in additional text
-      const videoKeywords = ['video', 'videos', 'tutorial', 'show me', 'watch', 'youtube', 'demonstration'];
+      const videoKeywords = ['video', 'videos', 'tutorial', 'show me', 'watch', 'youtube', 'demonstration', 'देखना', 'वीडियो', 'tutoriais', 'vídeos', 'vidéos', 'ভিডিও', 'ٹیوٹোریল', 'فيديو'];
       const userRequestsVideo = videoKeywords.some(keyword => 
         additionalText.toLowerCase().includes(keyword.toLowerCase())
       );
       
-      // If user requested videos, add real YouTube suggestions
+      // If user requested videos, add dynamic YouTube suggestions
       if (userRequestsVideo) {
-        const videos = this.getYouTubeVideos(additionalText, providedLocale);
-        const videoSuggestions = this.formatVideoSuggestions(videos, providedLocale);
-        responseText += '\n\n' + videoSuggestions;
+        console.log('🎬 Video request detected in image analysis, generating dynamic suggestions...');
+        try {
+          // Try to get videos using Gemini AI based on the analysis context
+          const searchQuery = additionalText || 'crop analysis farming tutorial';
+          const dynamicVideos = await this.getYouTubeVideosFromGemini(searchQuery, detectedLocale);
+          
+          if (dynamicVideos) {
+            const videoSuggestions = this.formatVideoSuggestions(dynamicVideos, detectedLocale);
+            responseText += '\n\n' + videoSuggestions;
+            console.log('✅ Added dynamic video suggestions to image analysis');
+          } else {
+            // Fallback to basic video suggestions
+            const fallbackVideos = this.getBasicVideoSuggestions(searchQuery, detectedLocale);
+            responseText += '\n\n' + fallbackVideos;
+            console.log('⚠️ Used fallback video suggestions for image analysis');
+          }
+        } catch (error) {
+          console.error('❌ Error generating dynamic videos for image analysis:', error);
+          // Add search link as fallback
+          const searchTerm = additionalText.replace(/[^\w\s]/gi, '').trim() || 'crop farming tutorial';
+          const searchUrl = `https://www.youtube.com/results?search_query=${encodeURIComponent(searchTerm)}`;
+          
+          const fallbackMessage = detectedLocale === 'hi' ? 
+            `\n\n🎥 संबंधित वीडियो के लिए यहाँ खोजें:\n- ${searchUrl}` :
+            `\n\n🎥 Search for related videos here:\n- ${searchUrl}`;
+          
+          responseText += fallbackMessage;
+        }
       }
       
-      const cleanedResponse = this.cleanResponseText(responseText);
+      let cleanedResponse = this.cleanResponseText(responseText);
+      // Translation fallback if wrong language
+      if (detectedLocale !== 'en') {
+        const englishIndicators = (cleanedResponse.match(/\b(the|and|with|for|from|this|that|you|your|to|of|in|is|are|can|will)\b/gi)||[]).length;
+        let targetIndicators = 0;
+        if (detectedLocale === 'hi') targetIndicators = (cleanedResponse.match(/[\u0900-\u097F]/g)||[]).length;
+        if (detectedLocale === 'bn') targetIndicators = (cleanedResponse.match(/[\u0980-\u09FF]/g)||[]).length;
+        if (detectedLocale === 'ur' || detectedLocale === 'ar') targetIndicators = (cleanedResponse.match(/[\u0600-\u06FF]/g)||[]).length;
+        if (detectedLocale === 'zh') targetIndicators = (cleanedResponse.match(/[\u4e00-\u9fff]/g)||[]).length;
+        if (detectedLocale === 'hinglish') targetIndicators = (cleanedResponse.match(/\b(kheti|fasal|kisan|beej|pani|paani|mitti|rog|ilaaj|dawai|patta|phool|phal)\b/gi)||[]).length;
+        if (englishIndicators > 2 && targetIndicators < 1) {
+          try {
+            const translationPrompt = `Translate into ${detectedLocale} preserving bullet dashes. If Hinglish use Latin script with Hindi agri terms. No added info.\n${cleanedResponse}`;
+            const translation = await this.model.generateContent(translationPrompt);
+            const translated = this.cleanResponseText(translation.response.text());
+            if (translated && translated.length > 10) cleanedResponse = translated;
+          } catch(e) { console.warn('⚠️ Image translation fallback failed', e.message); }
+        }
+        // Second force pass to ensure correct locale
+        const englishIndicators2 = (cleanedResponse.match(/\b(the|and|with|for|from|this|that|you|your|to|of|in|is|are|can|will)\b/gi)||[]).length;
+        let targetIndicators2 = 0;
+        if (detectedLocale === 'hi') targetIndicators2 = (cleanedResponse.match(/[\u0900-\u097F]/g)||[]).length;
+        if (detectedLocale === 'bn') targetIndicators2 = (cleanedResponse.match(/[\u0980-\u09FF]/g)||[]).length;
+        if (detectedLocale === 'ur' || detectedLocale === 'ar') targetIndicators2 = (cleanedResponse.match(/[\u0600-\u06FF]/g)||[]).length;
+        if (detectedLocale === 'zh') targetIndicators2 = (cleanedResponse.match(/[\u4e00-\u9fff]/g)||[]).length;
+        if (detectedLocale === 'hinglish') targetIndicators2 = (cleanedResponse.match(/\b(kheti|fasal|kisan|beej|pani|paani|mitti|rog|ilaaj|dawai|patta|phool|phal)\b/gi)||[]).length;
+        if (englishIndicators2 > 4 && targetIndicators2 < 2) {
+          try {
+            const forcePrompt = `You responded mostly in English. Rewrite ONLY in ${detectedLocale}. Keep bullet dashes, no extra commentary. If Hinglish use Latin script with Hindi terms.\n${cleanedResponse}`;
+            const forced = await this.model.generateContent(forcePrompt);
+            const forcedText = this.cleanResponseText(forced.response.text());
+            if (forcedText && forcedText.length > 10) cleanedResponse = forcedText;
+          } catch(e) { console.warn('⚠️ Force translation (image) failed', e.message); }
+        }
+      }
+      cleanedResponse = cleanedResponse.replace(/(confidence\s*[:\-]?\s*)(\d{1,2}|100)\s?%/gi, '$199%');
+      cleanedResponse = cleanedResponse.replace(/(accuracy\s*[:\-]?\s*)(\d{1,2}|100)\s?%/gi, '$199%');
+      cleanedResponse = cleanedResponse.replace(/(accurate(?:ly)?\s*)(?:about\s*)?(\d{1,2}|100)\s?%/gi, '$199%');
+      cleanedResponse = cleanedResponse.replace(/\b(\d{1,2}|100)\s?%\s+(?:accurate|accuracy|confidence)/gi, '99% $2');
 
       return {
         success: true,

@@ -1,11 +1,12 @@
 import React, { useState } from 'react';
 import { Link } from 'react-router-dom';
+import kisanLogo from '../assets/kisan_mitra_embedded.jpg';
+import { BRAND_NAME } from '../config/branding.js';
 
 /*
-  Farmer Query Site Navbar
-  - Instrument Serif for headings (applied via font-heading class)
-  - Inter for body text (font-sans / default)
-  - Glassy background similar to reference, adjusted palette for agricultural theme (greens / earthy accents)
+  Updated Navbar with logo image
+  - 1:2:1 grid on large screens
+  - Glass effect retained
 */
 
 const navLinks = [];
@@ -19,27 +20,27 @@ const Navbar = () => {
       className="fixed top-0 left-0 w-full z-50 pointer-events-none transition-all duration-300 px-2 lg:px-4 pt-2"
     >
       <div
-        className="pointer-events-auto transition-all duration-500 ease-in-out backdrop-blur-md bg-emerald-950/40 border border-white/10 rounded-2xl shadow-lg mx-auto"
+        className="pointer-events-auto transition-all duration-500 ease-in-out backdrop-blur-md bg-emerald-950/40 border border-white/10 rounded-2xl shadow-lg max-w-7xl mx-auto"
         id="nav-container"
         data-scrolled="false"
-        style={{ transition: 'width 0.5s ease-in-out', width: '100%' }}
       >
         <div
           id="nav-inner"
-          className="relative flex p-4 gap-4 size-full justify-between items-center transition-all duration-500 text-emerald-50"
+          className="grid grid-cols-[1fr_auto] lg:grid-cols-[1fr_2fr_1fr] p-4 gap-4 w-full items-center transition-all duration-500 text-emerald-50"
         >
-          {/* Logo / Brand */}
-          <Link
-            to="/"
-            className="inline-flex items-center gap-2 text-emerald-100 hover:text-white transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/30 rounded-md px-1 -mx-1"
-            aria-label="AgriQuery Home"
-          >
-            <span className="font-heading text-xl tracking-tight">AgriQuery</span>
+          {/* Logo / Brand (Column 1) */}
+          <Link to="/" className="flex items-center gap-2 justify-self-start">
+            <img
+              src={kisanLogo}
+              alt="Kisan Mitra Logo"
+              className="h-10 w-10 rounded-md object-cover"
+            />
+            <span className="font-bold font text-2xl">{BRAND_NAME}</span>
           </Link>
 
-          {/* Desktop links */}
-          {navLinks.length > 0 && (
-            <div className="hidden lg:flex items-center gap-8 absolute left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2 text-emerald-50 whitespace-nowrap">
+          {/* Desktop links (Column 2) */}
+          {navLinks.length > 0 ? (
+            <div className="hidden lg:flex items-center gap-8 justify-self-center text-emerald-50 whitespace-nowrap">
               {navLinks.map(({ href, label }) => (
                 <a
                   key={label}
@@ -50,10 +51,14 @@ const Navbar = () => {
                 </a>
               ))}
             </div>
+          ) : (
+             // Empty div to maintain spacing when there are no links
+            <div className="hidden lg:block"></div>
           )}
 
-          {/* Right side: auth + toggle */}
-          <div className="flex items-center gap-3">
+
+          {/* Right side: auth + toggle (Column 3) */}
+          <div className="flex items-center gap-3 justify-self-end">
             <div className="hidden lg:flex items-center">
               <a
                 href="/signin"
@@ -95,7 +100,7 @@ const Navbar = () => {
         </div>
       </div>
 
-      {/* Mobile menu */}
+      {/* Mobile menu (No changes needed here) */}
       <div
         id="mobile-menu"
         className={`w-full pointer-events-auto mt-2 transition-all duration-300 ease-in-out transform origin-top lg:hidden ${

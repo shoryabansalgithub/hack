@@ -19,7 +19,7 @@
 1. **Visit**: http://localhost:5173/chatbot
 2. **Click**: Microphone button (🎤)
 3. **Allow**: Browser permission when prompted
-4. **Speak**: "Hello FarmaSense" or "मेरी फसल में समस्या है"
+4. **Speak**: "Hello KisanMitra" or "मेरी फसल में समस्या है"
 5. **Click**: Microphone button again to stop
 6. **Check**: Text should appear in input field
 

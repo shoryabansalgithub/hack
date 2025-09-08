@@ -1,4 +1,4 @@
-# FarmaSense - AI-Powered Multilingual Farming Assistant
+# KisanMitra - AI-Powered Multilingual Farming Assistant
 
 A comprehensive farming assistant built with React, Vite, and Google Gemini AI that provides crop disease identification, multilingual support, voice interaction, and image analysis capabilities.
 
@@ -65,7 +65,7 @@ A comprehensive farming assistant built with React, Vite, and Google Gemini AI t
 
 5. **Open in Browser**
    - Navigate to `http://localhost:5173` (or the port shown in terminal)
-   - Start chatting with FarmaSense!
+   - Start chatting with KisanMitra!
 
 ## 🎯 Usage Examples
 
@@ -99,7 +99,7 @@ A comprehensive farming assistant built with React, Vite, and Google Gemini AI t
 ```
 src/
 ├── components/
-│   ├── Chatbot.jsx          # Main FarmaSense chat interface
+│   ├── Chatbot.jsx          # Main KisanMitra chat interface
 │   ├── HeroHeader.jsx       # Landing page hero section
 │   └── Navbar.jsx           # Navigation component
 ├── services/
@@ -182,7 +182,7 @@ For questions, issues, or feature requests:
 
 ---
 
-**FarmaSense** - Empowering farmers worldwide with AI-powered assistance in their native language. 🌾🤖+ Vite
+**KisanMitra** - Empowering farmers worldwide with AI-powered assistance in their native language. 🌾🤖+ Vite
 
 This template provides a minimal setup to get React working in Vite with HMR and some ESLint rules.
 

@@ -1,4 +1,4 @@
-# FarmaSense Bullet Points and Video Features Test
+# KisanMitra Bullet Points and Video Features Test
 
 ## Changes Made:
 
@@ -77,7 +77,7 @@ Was this helpful? Let me know if you need specific advice for your situation!
 ```
 
 ## Files Modified:
-1. `src/services/geminiService.js` - Updated FARMASENSE_PROMPT and system instructions
+1. `src/services/geminiService.js` - Updated system prompt and instructions (brand injected)
 2. `src/components/Chatbot.jsx` - Updated welcome message
 3. Both text consultation and image analysis methods updated
 

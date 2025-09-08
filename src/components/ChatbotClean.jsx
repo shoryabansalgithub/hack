@@ -1,12 +1,13 @@
 import React, { useState, useRef, useEffect } from 'react';
 import { MessageSquare, Mic, Image, Send, MicOff, Volume2, VolumeX, Menu, X, Upload, Camera, AlertCircle, CheckCircle, Languages } from 'lucide-react';
 import geminiService, { TTSService } from '../services/geminiService';
+import { BRAND_NAME } from '../config/branding.js';
 
-const FarmaSense = () => {
+const KisanMitraClean = () => {
   const [messages, setMessages] = useState([
     {
       id: 1,
-      text: "Hello! I'm FarmaSense, your friendly farming assistant. I can help you identify crops and diseases from text or images, explain causes and fixes in plain everyday language. How can I help you today?",
+  text: `Hello! I'm ${BRAND_NAME}, your friendly farming assistant. I can help you identify crops and diseases from text or images, explain causes and fixes in plain everyday language. How can I help you today?`,
       sender: 'bot',
       timestamp: new Date()
     }
@@ -246,7 +247,7 @@ const FarmaSense = () => {
               <div className="w-8 h-8 bg-green-500 rounded-full flex items-center justify-center mr-3">
                 🌱
               </div>
-              <span className="text-lg font-bold text-white">FarmaSense</span>
+              <span className="text-lg font-bold text-white">{BRAND_NAME}</span>
             </div>
             <button
               onClick={() => setSidebarOpen(false)}
@@ -359,7 +360,7 @@ const FarmaSense = () => {
               <Menu size={20} />
             </button>
             <div>
-              <h1 className="font-semibold text-green-900">FarmaSense AI</h1>
+              <h1 className="font-semibold text-green-900">{BRAND_NAME} AI</h1>
               <p className="text-xs text-green-600">Multilingual Farming Assistant</p>
             </div>
           </div>
@@ -569,4 +570,4 @@ const FarmaSense = () => {
   );
 };
 
-export default FarmaSense;
+export default KisanMitraClean;

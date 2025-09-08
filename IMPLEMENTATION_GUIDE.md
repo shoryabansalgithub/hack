@@ -1,4 +1,4 @@
-# 🌱 FarmaSense - AI-Powered Farming Assistant
+# 🌱 KisanMitra - AI-Powered Farming Assistant
 
 ## ✅ Implementation Status
 
@@ -89,7 +89,7 @@ All features have been successfully implemented:
 
 - **Local Development**: http://localhost:5176
 - **Main Route**: / (Landing page)
-- **Chatbot Route**: /chatbot (FarmaSense AI)
+- **Chatbot Route**: /chatbot (KisanMitra AI)
 
 ## 🎉 Ready to Use!
 

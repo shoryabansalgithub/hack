@@ -1,1 +1,24 @@
 @import "tailwindcss";
+
+/* Custom scrollbar for overlay scroll container */
+.custom-scrollbar::-webkit-scrollbar {
+	width: 10px;
+}
+.custom-scrollbar::-webkit-scrollbar-track {
+	background: rgba(6,78,59,0.35);
+	border-radius: 999px;
+}
+.custom-scrollbar::-webkit-scrollbar-thumb {
+	background: linear-gradient(180deg, rgba(16,185,129,0.55), rgba(5,150,105,0.55));
+	border-radius: 999px;
+	border: 2px solid rgba(6,78,59,0.55);
+}
+.custom-scrollbar::-webkit-scrollbar-thumb:hover {
+	background: linear-gradient(180deg, rgba(16,185,129,0.75), rgba(5,150,105,0.75));
+}
+
+/* Firefox */
+.custom-scrollbar {
+	scrollbar-width: thin;
+	scrollbar-color: rgba(16,185,129,0.6) rgba(6,78,59,0.4);
+}
