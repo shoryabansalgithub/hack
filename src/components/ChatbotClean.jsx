@@ -27,7 +27,9 @@ const KisanMitraClean = () => {
   const [dragOver, setDragOver] = useState(false);
   
   // Language & localization
-  const [currentLanguage, setCurrentLanguage] = useState('en');
+  const [currentLanguage, setCurrentLanguage] = useState(() => {
+    try { return localStorage.getItem('km_chat_lang') || 'en'; } catch { return 'en'; }
+  });
   const [autoDetectLanguage, setAutoDetectLanguage] = useState(true);
   
   // Conversation context
@@ -82,6 +84,7 @@ const KisanMitraClean = () => {
             const detectedLang = geminiService.detectLanguage(transcript);
             if (detectedLang !== currentLanguage) {
               setCurrentLanguage(detectedLang);
+              try { localStorage.setItem('km_chat_lang', detectedLang); } catch {}
             }
           }
         }
@@ -128,6 +131,7 @@ const KisanMitraClean = () => {
           const detectedLang = geminiService.detectLanguage(userInput);
           if (detectedLang !== currentLanguage) {
             setCurrentLanguage(detectedLang);
+            try { localStorage.setItem('km_chat_lang', detectedLang); } catch {}
           }
         }
         
