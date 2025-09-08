@@ -19,9 +19,8 @@ const KisanMitraClean = () => {
   
   // Voice features
   const [isRecording, setIsRecording] = useState(false);
-  const [ttsEnabled, setTtsEnabled] = useState(false);
-  const [selectedVoice, setSelectedVoice] = useState('neutral');
-  const [speechSpeed, setSpeechSpeed] = useState(1.0);
+  const [ttsEnabled, setTtsEnabled] = useState(false); // keep toggle only
+  // Removed selectedVoice and speechSpeed for simplification
   
   // Image handling
   const [uploadedImages, setUploadedImages] = useState([]);
@@ -160,7 +159,8 @@ const KisanMitraClean = () => {
 
       // Text-to-speech if enabled
       if (ttsEnabled && response.success) {
-        await ttsService.speak(response.response, currentLanguage, selectedVoice, speechSpeed);
+        const speakLang = currentLanguage === 'hinglish' ? 'hi' : currentLanguage;
+        await ttsService.speak(response.response, speakLang);
       }
 
     } catch (error) {
@@ -260,22 +260,6 @@ const KisanMitraClean = () => {
           {/* Settings */}
           <div className="p-4 border-b border-green-700">
             <h3 className="text-sm font-semibold text-green-200 mb-3">Settings</h3>
-            
-            {/* Language Selection */}
-            <div className="mb-4">
-              <label className="block text-xs text-green-300 mb-1">Language</label>
-              <select
-                value={currentLanguage}
-                onChange={(e) => setCurrentLanguage(e.target.value)}
-                className="w-full bg-green-700 text-white text-sm rounded px-2 py-1"
-              >
-                {Object.entries(supportedLanguages).map(([code, name]) => (
-                  <option key={code} value={code}>{name}</option>
-                ))}
-              </select>
-            </div>
-
-            {/* Voice Settings */}
             <div className="space-y-2">
               <div className="flex items-center justify-between">
                 <span className="text-xs text-green-300">Text-to-Speech</span>
@@ -286,35 +270,7 @@ const KisanMitraClean = () => {
                   {ttsEnabled ? <Volume2 size={12} className="text-white m-auto" /> : <VolumeX size={12} className="text-white m-auto" />}
                 </button>
               </div>
-              
-              {ttsEnabled && (
-                <div className="space-y-2">
-                  <div>
-                    <label className="block text-xs text-green-300 mb-1">Voice</label>
-                    <select
-                      value={selectedVoice}
-                      onChange={(e) => setSelectedVoice(e.target.value)}
-                      className="w-full bg-green-700 text-white text-xs rounded px-2 py-1"
-                    >
-                      <option value="neutral">Neutral</option>
-                      <option value="female">Female</option>
-                      <option value="male">Male</option>
-                    </select>
-                  </div>
-                  <div>
-                    <label className="block text-xs text-green-300 mb-1">Speed</label>
-                    <input
-                      type="range"
-                      min="0.5"
-                      max="2"
-                      step="0.1"
-                      value={speechSpeed}
-                      onChange={(e) => setSpeechSpeed(parseFloat(e.target.value))}
-                      className="w-full"
-                    />
-                  </div>
-                </div>
-              )}
+              <p className="text-[10px] text-green-400">Auto language (input detected) – Hinglish/Hindi supported.</p>
             </div>
           </div>
 
