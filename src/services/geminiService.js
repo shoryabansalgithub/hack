@@ -204,10 +204,11 @@ class GeminiService {
       // Hinglish (transliterated Hindi using Latin script)
       'hinglish': {
         patterns: [
-          /\b(kaise|kya|kyu|kyun|kyon|hai|hain|tha|thi|hoon|karna|karu|kisan|kisaan|fasal|bimari|bemaari|rog|r0g|keet|keede|dawa|dawai|upchar|ilaaj|ilaj|pani|paani|mitti|zameen|zamin|beej|bij|patta|patte|patti|phool|ful|phal|daana|daane|anaj|anaaj|anna|jad|jadh|tana|tane|krishi|kheti|upay|samadhan|samasya|beemar|sahi|galat|sukha|suka|baarish|barish|pyaaz|pyaz|tamatar|tamatar|bheegi|sukhi|pila|peela|sabji|sabzi)\b/gi,
-          /\b(fasal|kheti|kisan|beej|rog|ilaaj|dawai|paudh|paudha|patta|patte|paani|mitti|zamin|zameen)\b/gi
+          /\b(kaise|kya|kyu|kyun|kyon|hai|hain|tha|thi|hoon|karna|karu|kisan|kisaan|fasal|bimari|bemaari|rog|r0g|keet|keede|dawa|dawai|upchar|ilaaj|ilaj|pani|paani|mitti|zameen|zamin|beej|bij|patta|patte|patti|phool|ful|phal|daana|daane|anaj|anaaj|anna|jad|jadh|tana|tane|krishi|kheti|upay|samadhan|samasya|beemar|sahi|galat|sukha|suka|baarish|barish|pyaaz|pyaz|tamatar|tamatar|bheegi|sukhi|pila|peela|sabji|sabzi|dekho|dekha|dekhe|laga|lage|lag|raha|rahi|rahe|wala|wali|wale|gaya|gayi|gaye|jana|jana|kar|karo|karte|karta|karti|main|mein|me|mera|meri|mere|apna|apni|apne|kuch|koi|kaun|kauna|kauni|jo|jis|jin|yeh|ye|woh|wo|use|usse|uski|uska|uske|mujhe|tumhe|tujhe|hum|humara|humari|humare|aap|aapka|aapki|aapke|vaha|yaha|yahan|wahan|kaha|kahan)\b/gi,
+          /\b(fasal|kheti|kisan|beej|rog|ilaaj|dawai|paudh|paudha|patta|patte|paani|mitti|zamin|zameen|accha|achha|achhi|theek|thik|samjha|samjhi|samjhe|dekho|batao|bolo|karo|kyu|kyun|kaise|matlab|yaani|lekin|par|aur|bhi|nahi|nahin|hoga|hogi|honge|jaega|jaegi|jaenge|aaega|aaegi|aaenge)\b/gi,
+          /\b(mera|tera|uska|apna|sabka|kiska|unka|inke|iske|maine|tune|usne|apne|sabne|humne|unhone|inhone|iske|uske|mere|tere|uske|apne|sab|kya|kaun|kab|kahan|kaise|kyun|kitna|kitni|kitne)\b/gi
         ],
-        weight: [4, 3]
+        weight: [6, 4, 3]
       },
       'es': {
         patterns: [
@@ -290,7 +291,7 @@ class GeminiService {
     )[0];
 
     // Only return detected language if score is above threshold
-  const threshold = 2; // base threshold
+    const threshold = 1; // lowered from 2 for better Hinglish detection
     let finalLang = scores[detectedLang] >= threshold ? detectedLang : 'en';
 
     // If hinglish detected, ensure we map for downstream prompts but keep separate label
@@ -378,7 +379,7 @@ Rules:
       
       // If Hinglish detected, instruct model explicitly
       const localeInstruction = detectedLocale === 'hinglish'
-        ? `User language is Hinglish (Hindi content written in Latin script). RESPOND ONLY IN HINGLISH using Latin letters (no Devanagari). Keep common Hindi farming words (kheti, fasal, kisan) in Latin script.`
+        ? `User language is Hinglish (Hindi content written in Latin script). RESPOND ONLY IN HINGLISH using Latin letters (no Devanagari). Keep common Hindi farming words (kheti, fasal, kisan, beej, paani, mitti, bimari, dawai, ilaaj) in Latin script. Mix Hindi and English naturally like "Fasal me kya problem hai? Let me help aapko". Use Hindi pronouns (main, aap, yeh, woh) and common Hindi verbs (kar, dekh, lag, ja) in Latin script.`
         : `The user's message is in ${detectedLocale} language. You MUST respond ENTIRELY in ${detectedLocale}.`;
 
   const systemPrompt = `${BRAND_PERSONA_PROMPT}
