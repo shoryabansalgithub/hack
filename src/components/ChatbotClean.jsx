@@ -4,10 +4,11 @@ import geminiService, { TTSService } from '../services/geminiService';
 import { BRAND_NAME } from '../config/branding.js';
 
 const KisanMitraClean = () => {
+  const initialLang = (()=>{ try { return localStorage.getItem('km_chat_lang')||'en'; } catch { return 'en'; } })();
   const [messages, setMessages] = useState([
     {
       id: 1,
-  text: `Hello! I'm ${BRAND_NAME}, your friendly farming assistant. I can help you identify crops and diseases from text or images, explain causes and fixes in plain everyday language. How can I help you today?`,
+      text: geminiService.getGreeting ? geminiService.getGreeting(initialLang) : `Hello! I'm ${BRAND_NAME}. How can I help?`,
       sender: 'bot',
       timestamp: new Date()
     }
