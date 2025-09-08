@@ -1,46 +1,70 @@
 import OpenAI from 'openai';
 
-// Initialize OpenAI for Whisper
+// Initialize OpenAI for Whisper (fallback option)
 const OPENAI_API_KEY = import.meta.env.VITE_OPENAI_API_KEY;
 
 class WhisperService {
   constructor() {
-    if (!OPENAI_API_KEY || OPENAI_API_KEY === 'your-openai-api-key-here') {
-      console.warn('⚠️ OpenAI API key not configured. Whisper STT will not work.');
-      this.openai = null;
-    } else {
+    // Initialize Web Speech API as primary method
+    this.recognition = null;
+    this.isRecording = false;
+    this.lastResult = null;
+    this.initializeWebSpeechAPI();
+    
+    // OpenAI Whisper as fallback (may not work in browser due to CORS)
+    if (OPENAI_API_KEY && OPENAI_API_KEY !== 'your-openai-api-key-here') {
       try {
         this.openai = new OpenAI({
           apiKey: OPENAI_API_KEY,
-          dangerouslyAllowBrowser: true, // Required for client-side usage
-          baseURL: 'https://api.openai.com/v1' // Explicit base URL
+          dangerouslyAllowBrowser: true
         });
-        console.log('✅ Whisper service initialized with API key:', OPENAI_API_KEY.substring(0, 10) + '...');
+        console.log('🔄 OpenAI Whisper available as fallback');
       } catch (error) {
-        console.error('❌ Failed to initialize OpenAI:', error);
+        console.warn('⚠️ OpenAI Whisper fallback failed:', error);
         this.openai = null;
       }
+    } else {
+      this.openai = null;
     }
-    
-    this.isRecording = false;
-    this.mediaRecorder = null;
-    this.audioChunks = [];
   }
 
-  // Check if Whisper is available
+  // Initialize Web Speech API (primary method)
+  initializeWebSpeechAPI() {
+    if ('webkitSpeechRecognition' in window || 'SpeechRecognition' in window) {
+      const SpeechRecognition = window.SpeechRecognition || window.webkitSpeechRecognition;
+      this.recognition = new SpeechRecognition();
+      this.recognition.continuous = false;
+      this.recognition.interimResults = false;
+      this.recognition.lang = 'en-US';
+      this.recognition.maxAlternatives = 1;
+
+      // Add error handling for unsupported languages
+      this.recognition.onerror = (event) => {
+        console.error('Web Speech API error:', event.error);
+        if (event.error === 'language-not-supported') {
+          console.warn('Language not supported, falling back to English');
+          this.recognition.lang = 'en-US';
+        }
+      };
+
+      console.log('✅ Web Speech API initialized');
+    } else {
+      console.warn('⚠️ Web Speech API not supported');
+    }
+  }
+
+  // Check if speech recognition is available
   isAvailable() {
-    const hasOpenAI = this.openai !== null;
+    const hasWebSpeech = this.recognition !== null;
     const hasMediaDevices = navigator.mediaDevices && navigator.mediaDevices.getUserMedia;
-    const hasAPIKey = OPENAI_API_KEY && OPENAI_API_KEY !== 'your-openai-api-key-here';
     
-    console.log('🔍 Whisper availability check:', {
-      hasOpenAI,
+    console.log('🔍 Speech Recognition availability:', {
+      hasWebSpeech,
       hasMediaDevices,
-      hasAPIKey,
-      apiKeyLength: OPENAI_API_KEY ? OPENAI_API_KEY.length : 0
+      hasOpenAI: this.openai !== null
     });
     
-    return hasOpenAI && hasMediaDevices && hasAPIKey;
+    return hasWebSpeech && hasMediaDevices;
   }
 
   // Get detailed status
@@ -48,20 +72,35 @@ class WhisperService {
     return {
       available: this.isAvailable(),
       recording: this.isRecording,
-      hasAPIKey: OPENAI_API_KEY && OPENAI_API_KEY !== 'your-openai-api-key-here',
+      method: this.recognition ? 'Web Speech API' : 'None',
       hasMediaDevices: !!(navigator.mediaDevices && navigator.mediaDevices.getUserMedia),
-      openaiInitialized: this.openai !== null
+      hasWebSpeech: this.recognition !== null,
+      hasOpenAI: this.openai !== null,
+      currentLanguage: this.recognition ? this.recognition.lang : 'unknown'
     };
   }
 
-  // Start recording audio
+  // Set language for speech recognition
+  setLanguage(languageCode) {
+    if (this.recognition) {
+      try {
+        this.recognition.lang = languageCode;
+        console.log(`🌍 Speech recognition language set to: ${languageCode}`);
+      } catch (error) {
+        console.warn(`⚠️ Language ${languageCode} not supported, falling back to English`);
+        this.recognition.lang = 'en-US';
+      }
+    }
+  }
+
+  // Start recording using Web Speech API
   async startRecording() {
-    console.log('🎤 Attempting to start Whisper recording...');
-    
+    console.log('🎤 Starting speech recognition...');
+
     if (!this.isAvailable()) {
       const status = this.getStatus();
-      console.error('❌ Whisper not available:', status);
-      throw new Error(`Whisper service not available. Status: ${JSON.stringify(status)}`);
+      console.error('❌ Speech recognition not available:', status);
+      throw new Error('Speech recognition not available');
     }
 
     if (this.isRecording) {
@@ -70,120 +109,170 @@ class WhisperService {
     }
 
     try {
-      console.log('🎤 Requesting microphone access...');
-      
-      // Get microphone access
-      const stream = await navigator.mediaDevices.getUserMedia({ 
+      // Request microphone permission first
+      console.log('🎤 Requesting microphone permission...');
+      const stream = await navigator.mediaDevices.getUserMedia({
         audio: {
-          sampleRate: 16000, // Whisper prefers 16kHz
-          channelCount: 1,   // Mono audio
           echoCancellation: true,
-          noiseSuppression: true
-        } 
+          noiseSuppression: true,
+          autoGainControl: true
+        }
       });
+      console.log('✅ Microphone permission granted');
 
-      console.log('✅ Microphone access granted');
+      // Stop the stream immediately since Web Speech API handles audio internally
+      stream.getTracks().forEach(track => track.stop());
 
-      // Set up MediaRecorder
-      const options = { mimeType: 'audio/webm' };
-      if (!MediaRecorder.isTypeSupported(options.mimeType)) {
-        console.log('webm not supported, trying mp4...');
-        options.mimeType = 'audio/mp4';
-        if (!MediaRecorder.isTypeSupported(options.mimeType)) {
-          console.log('mp4 not supported, trying wav...');
-          options.mimeType = 'audio/wav';
-        }
-      }
+      return new Promise((resolve, reject) => {
+        this.recognition.onstart = () => {
+          console.log('✅ Speech recognition started');
+          this.isRecording = true;
+          resolve();
+        };
 
-      console.log('📹 Using MediaRecorder with:', options.mimeType);
-      this.mediaRecorder = new MediaRecorder(stream, options);
-      this.audioChunks = [];
+        this.recognition.onerror = (event) => {
+          console.error('❌ Speech recognition error:', event.error);
+          this.isRecording = false;
 
-      this.mediaRecorder.ondataavailable = (event) => {
-        if (event.data.size > 0) {
-          this.audioChunks.push(event.data);
-        }
-      };
-
-      this.mediaRecorder.onstart = () => {
-        console.log('✅ Whisper recording started');
-        this.isRecording = true;
-      };
-
-      this.mediaRecorder.onstop = () => {
-        console.log('⏹️ Whisper recording stopped');
-        this.isRecording = false;
-        
-        // Stop all tracks to release microphone
-        stream.getTracks().forEach(track => track.stop());
-      };
-
-      this.mediaRecorder.start();
-      return true;
-
-    } catch (error) {
-      console.error('❌ Failed to start Whisper recording:', error);
-      this.isRecording = false;
-      throw error;
-    }
-  }
-
-  // Stop recording and transcribe
-  async stopRecording() {
-    if (!this.isRecording || !this.mediaRecorder) {
-      console.warn('Not currently recording');
-      return null;
-    }
-
-    return new Promise((resolve, reject) => {
-      const timeout = setTimeout(() => {
-        reject(new Error('Recording stop timeout'));
-      }, 5000);
-
-      this.mediaRecorder.onstop = async () => {
-        clearTimeout(timeout);
-        
-        try {
-          console.log('🔄 Processing audio with Whisper...');
-          
-          // Create audio blob
-          const audioBlob = new Blob(this.audioChunks, { type: this.mediaRecorder.mimeType });
-          console.log(`Audio blob created: ${audioBlob.size} bytes, type: ${audioBlob.type}`);
-          
-          if (audioBlob.size === 0) {
-            throw new Error('No audio recorded');
+          let errorMessage = 'Speech recognition error';
+          switch (event.error) {
+            case 'no-speech':
+              errorMessage = 'No speech detected';
+              break;
+            case 'audio-capture':
+              errorMessage = 'Audio capture failed';
+              break;
+            case 'not-allowed':
+              errorMessage = 'Microphone access denied';
+              break;
+            case 'network':
+              errorMessage = 'Network error during speech recognition';
+              break;
+            case 'language-not-supported':
+              errorMessage = 'Language not supported';
+              break;
+            default:
+              errorMessage = `Speech recognition error: ${event.error}`;
           }
 
-          // Convert to File object for Whisper API
-          const audioFile = new File([audioBlob], 'recording.webm', { 
-            type: this.mediaRecorder.mimeType 
-          });
+          reject(new Error(errorMessage));
+        };
 
-          // Transcribe with Whisper
-          const transcription = await this.transcribeAudio(audioFile);
-          
+        this.recognition.onend = () => {
+          console.log('⏹️ Speech recognition ended');
+          this.isRecording = false;
+        };
+
+        // Store the result for later retrieval
+        this.recognition.onresult = (event) => {
+          const lastResult = event.results[event.results.length - 1];
+          if (lastResult.isFinal) {
+            this.lastResult = {
+              text: lastResult[0].transcript,
+              confidence: lastResult[0].confidence,
+              language: this.recognition.lang
+            };
+            console.log('🎯 Speech recognition result:', this.lastResult);
+          }
+        };
+
+        try {
+          this.recognition.start();
+        } catch (error) {
+          console.error('❌ Failed to start recognition:', error);
+          reject(new Error(`Failed to start speech recognition: ${error.message}`));
+        }
+      });
+
+    } catch (error) {
+      console.error('❌ Failed to start speech recognition:', error);
+      this.isRecording = false;
+
+      if (error.name === 'NotAllowedError') {
+        throw new Error('Microphone access denied. Please allow microphone access and try again.');
+      } else if (error.name === 'NotFoundError') {
+        throw new Error('No microphone found. Please check your microphone connection.');
+      } else {
+        throw new Error(`Microphone error: ${error.message}`);
+      }
+    }
+  }  // Stop recording and get transcription
+  async stopRecording() {
+    if (!this.isRecording || !this.recognition) {
+      console.warn('Not currently recording');
+      return {
+        success: false,
+        text: '',
+        error: 'Not recording'
+      };
+    }
+
+    return new Promise((resolve) => {
+      const timeout = setTimeout(() => {
+        resolve({
+          success: false,
+          text: '',
+          error: 'Recording timeout'
+        });
+      }, 5000);
+
+      this.recognition.onend = () => {
+        clearTimeout(timeout);
+        this.isRecording = false;
+        
+        if (this.lastResult) {
           resolve({
             success: true,
-            text: transcription.text,
-            language: transcription.language,
-            confidence: 0.95 // Whisper typically has high accuracy
+            text: this.lastResult.text,
+            confidence: this.lastResult.confidence,
+            language: this.lastResult.language
           });
-
-        } catch (error) {
-          console.error('❌ Whisper transcription failed:', error);
+        } else {
           resolve({
             success: false,
             text: '',
-            error: error.message
+            error: 'No speech detected'
           });
         }
       };
 
-      this.mediaRecorder.stop();
+      this.recognition.stop();
     });
   }
 
-  // Transcribe audio using Whisper API
+  // Cancel current recording
+  cancelRecording() {
+    if (this.recognition && this.isRecording) {
+      this.recognition.abort();
+      this.isRecording = false;
+      this.lastResult = null;
+      console.log('🚫 Speech recognition cancelled');
+    }
+  }
+
+  // Language code mapping for Web Speech API
+  getWebSpeechLanguageCode(lang) {
+    const langMap = {
+      'en': 'en-US',
+      'hi': 'hi-IN',
+      'es': 'es-ES',
+      'fr': 'fr-FR',
+      'pt': 'pt-BR',
+      'zh': 'zh-CN',
+      'bn': 'bn-IN',
+      'ur': 'ur-PK',
+      'ar': 'ar-SA',
+      'sw': 'sw-KE',
+      'de': 'de-DE',
+      'it': 'it-IT',
+      'ja': 'ja-JP',
+      'ko': 'ko-KR',
+      'ru': 'ru-RU'
+    };
+    return langMap[lang] || 'en-US';
+  }
+
+  // Fallback: Transcribe audio using Whisper API (if available)
   async transcribeAudio(audioFile, language = null) {
     if (!this.openai) {
       throw new Error('OpenAI not initialized');
@@ -195,9 +284,9 @@ class WhisperService {
       const transcription = await this.openai.audio.transcriptions.create({
         file: audioFile,
         model: 'whisper-1',
-        language: language, // Optional: specify language code (e.g., 'hi', 'es', 'fr')
-        response_format: 'verbose_json', // Get language detection and confidence
-        temperature: 0.2 // Lower temperature for more consistent results
+        language: language,
+        response_format: 'verbose_json',
+        temperature: 0.2
       });
 
       console.log('✅ Whisper transcription successful:', {
@@ -216,46 +305,6 @@ class WhisperService {
       console.error('❌ Whisper API error:', error);
       throw new Error(`Whisper transcription failed: ${error.message}`);
     }
-  }
-
-  // Language code mapping for Whisper (ISO 639-1)
-  getWhisperLanguageCode(lang) {
-    const langMap = {
-      'en': 'en',
-      'hi': 'hi', 
-      'es': 'es',
-      'fr': 'fr',
-      'pt': 'pt',
-      'zh': 'zh',
-      'bn': 'bn',
-      'ur': 'ur',
-      'ar': 'ar',
-      'sw': 'sw',
-      'de': 'de',
-      'it': 'it',
-      'ja': 'ja',
-      'ko': 'ko',
-      'ru': 'ru'
-    };
-    return langMap[lang] || null; // null = auto-detect
-  }
-
-  // Cancel current recording
-  cancelRecording() {
-    if (this.mediaRecorder && this.isRecording) {
-      this.mediaRecorder.stop();
-      this.audioChunks = [];
-      console.log('🚫 Whisper recording cancelled');
-    }
-  }
-
-  // Get recording status
-  getStatus() {
-    return {
-      isRecording: this.isRecording,
-      isAvailable: this.isAvailable(),
-      hasApiKey: !!this.openai
-    };
   }
 }
 

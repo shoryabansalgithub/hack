@@ -28,7 +28,7 @@ const HeroHeader = () => {
 
       <div className="relative max-w-6xl mx-auto px-4">
         <div className="text-center max-w-3xl mx-auto">
-          <h1 className="font-heading pt-0 text-4xl md:text-6xl tracking-tight text-emerald-50 leading-[1.05] relative h-[1.15em]">
+          <h1 className="font-heading pt-0 text-4xl md:text-6xl tracking-tight text-emerald-50 leading-[1.05] relative h-[1.15em] mb-4 md:mb-0">
             <AnimatePresence mode="wait">
               <motion.span
                 key={showHindi ? 'hi' : 'en'}
@@ -42,7 +42,7 @@ const HeroHeader = () => {
               </motion.span>
             </AnimatePresence>
           </h1>
-          <p className="mt-8 md:mt-6 text-base md:text-lg text-emerald-100/80 leading-relaxed">
+          <p className="mt-6 md:mt-8 text-base md:text-lg text-emerald-100/80 leading-relaxed">
             Real-time market prices, hyperlocal weather, soil guidance and community wisdom in one simple dashboard. Built to empower smallholder & commercial farmers alike.
           </p>
 
